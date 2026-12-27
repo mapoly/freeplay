@@ -101,6 +101,7 @@ static u32 panel_hash(const struct mod_ui *u, const struct mod_save *s)
                                                                               * blink: that is the pad LEDs) */
     h = ui_fnv(h, &u->seen, 3 * sizeof u->seen); /* seen, pend, touched */
     h = ui_fnv(h, s->l, (u32)((const char *)(s->rmod + MOD_LFOS) - (const char *)s->l)) ^ /* l .. rmod: what it draws */
+        ui_fnv(FNV_BASIS, s->syn_pan, sizeof s->syn_pan) ^ (u32)u->syn << 8 ^
         (cfw_ram.view.shift & 1); /* (Shift: the top key's label) */
     if (u->view == VIEW_MATRIX)
         return h | 1; /* (no scope there) */
@@ -145,9 +146,37 @@ static void edit_cell(struct mod_lfo *f, u32 cell, s32 d)
 /* the first track being edited: its values are the ones shown */
 static u32 first_track(const struct mod_ui *u) { return cfw_first_track(u->focus); }
 
+/* a synth edited in place of the tracks (the Play+; its select pad with tracks 9..16 on the grid): only its Pan */
+#ifdef SYNTH_PAN
+#define SYN(u) ((u)->syn)
+#define syn_amt(s, l, u) cfw_syn_pan(s, l, (u)->syn - 1u)
+extern char fw_app_obj[];
+#else
+#define SYN(u) 0
+#define syn_amt(s, l, u) (&(s)->amt[l][0][MT_PAN])
+#endif
+/* LFO l's amount on parameter i of what is edited (the first track's, a synth's) */
+static s8 amt_of(const struct mod_ui *u, const struct mod_save *s, u32 l, u32 i)
+{
+    if (SYN(u))
+        return i == MT_PAN ? *syn_amt((struct mod_save *)s, l, u) : 0;
+    return s->amt[l][first_track(u)][i];
+}
+static void say(const struct mod_ui *u, const char *a, const char *b);
+
 /* a parameter's amount on all tracks being edited: set to v, or (add) moved by v */
 static void put_amt(const struct mod_ui *u, struct mod_save *s, u32 i, s32 v, int add)
 {
+    if (SYN(u)) {
+        if (i != MT_PAN) {
+            say(u, "Synths: Pan only", "");
+            return;
+        }
+        s8 *p = syn_amt(s, u->lfo, u);
+        *p = (s8)clamp(add ? *p + v : v, -100, 100);
+        cfw_mod_touch();
+        return;
+    }
     for (u32 t = 0; t < MOD_TRACKS; t++)
         if (u->focus & (1u << t)) {
             s8 *p = &s->amt[u->lfo][t][i];
@@ -180,6 +209,8 @@ static s32 knob_target(u32 knob, u32 second)
 static void map_knob(struct mod_ui *u, struct mod_save *s, u32 knob, int turned, s32 v)
 {
     s32 i = knob_target(knob, cfw_ram.view.shift);
+    if (SYN(u) && i == MT_VOLUME) /* a synth: the Volume / Pan knob is Pan, Shift or not */
+        i = MT_PAN;
     u->used = 1;
     if (!turned && v == 1) { /* let go: a mapped knob only touched is freed (Shift may be up by now) */
         for (u32 k = 0; k < 2; k++) {
@@ -199,13 +230,19 @@ static void map_knob(struct mod_ui *u, struct mod_save *s, u32 knob, int turned,
         u->seen |= SEEN_NO_LFO;
         return;
     }
+    if (SYN(u) && i != MT_PAN) {
+        if (!(u->seen & SEEN_NO_LFO) && (turned || v == 0))
+            say(u, "Synths: Pan only", "");
+        u->seen |= SEEN_NO_LFO;
+        return;
+    }
     u32 bit = 1u << i; /* by parameter: Shift gets to the knob's other one within the same hold */
     if (!turned && v != 0)
         return; /* still held */
     if (!(u->seen & bit)) {
         u->seen |= (u16)bit;
         u->last = (s8)i;
-        if (!s->amt[u->lfo][first_track(u)][i]) {
+        if (!amt_of(u, s, u->lfo, (u32)i)) {
             set_amt(u, s, (u32)i, 50);
             char l[8] = ": LFO 1";
             l[6] = (char)('1' + u->lfo);
@@ -255,6 +292,18 @@ int cfw_lfo_input(u32 kind, u32 id, u32 val)
         if (val == IN_RELEASE) {
             u->pads &= (u8)~bit;
         } else if (val == IN_PRESS) {
+#ifdef SYNTH_PAN
+            if (u->bank) { /* tracks 9..16: the synth that track plays */
+                s32 y = bit ? cfw_track_synth(fw_app_obj, MOD_TRACKS + row) : -1;
+                if (y < 0)
+                    say(u, "No LFO for a MIDI track", "");
+                else
+                    u->syn = (u8)(y + 1), u->srow = (u8)row, u->mx_sel = 0;
+                return 1;
+            }
+            if (u->syn && bit)
+                u->syn = 0, u->mx_sel = 0;
+#endif
             if (!bit || u->bank)
                 say(u, "Sample tracks only", "");
             else if (v->shift)
@@ -363,6 +412,17 @@ void cfw_lfo_opened(void *ctrl)
         return;
     u->drawn_hash = 0; /* the panel came up: draw it */
     u->pads = 0;
+#ifdef SYNTH_PAN
+    s32 y = cfw_pages_synth(); /* opened from a synth track: its Pan */
+    u32 pt = cfw_pages_track();
+    if (u->syn || y >= 0)
+        u->mx_sel = 0; /* (the fader's route was another's) */
+    u->syn = 0;
+    if (y >= 0 && pt >= MOD_TRACKS && pt < NUM_TRACKS) {
+        u->syn = (u8)(y + 1), u->srow = (u8)(pt - MOD_TRACKS);
+        u->touch_cell = 5; /* the Matrix: on the Pan cell */
+    }
+#endif
     if (mask)
         u->focus = (u8)mask;
     else if (!u->focus)
@@ -413,7 +473,8 @@ static s32 mx_cell(u32 row, u32 col)
 static s8 *route(const struct mod_ui *u, struct mod_save *s, u32 t)
 {
     return u->mx_sel > MOD_TARGETS ? &s->rmod[u->mx_sel_l][(u->mx_sel - MOD_TARGETS - 1) & 3]
-                                   : &s->amt[u->mx_sel_l][t][u->mx_sel - 1];
+           : SYN(u)                 ? syn_amt(s, u->mx_sel_l, u) /* (Pan: the only one selected there) */
+                                    : &s->amt[u->mx_sel_l][t][u->mx_sel - 1];
 }
 
 /* the first LFO moving LFO l's rate, -1 none */
@@ -482,24 +543,26 @@ static const u8 *mx_led(struct mod_ui *u, const struct mod_save *s, u32 row, u32
         s32 q = rate_src(s, d); /* else one dim white block; a corner being moved pulses in the mover's colour */
         return q >= 0 ? mx_lvl(u, s, (u32)q) : mx_group[0];
     }
-    u32 i = (u32)c - MX_DST, t = first_track(u), q = mx_corner(row, col);
+    u32 i = (u32)c - MX_DST, q = mx_corner(row, col);
+    if (SYN(u) && i != MT_PAN)
+        return mx_off;
     if (u->mx_held >= 0) /* a block held: its routes, whole */
-        return s->amt[u->mx_held][t][i] ? mx_bright[u->mx_held] : mx_group[i / 2];
-    if (s->amt[q][t][i]) /* this corner's LFO moves it: the corner pulses with it */
+        return amt_of(u, s, (u32)u->mx_held, i) ? mx_bright[u->mx_held] : mx_group[i / 2];
+    if (amt_of(u, s, q, i)) /* this corner's LFO moves it: the corner pulses with it */
         return mx_lvl(u, s, q);
     return mx_group[i / 2]; /* the rest of the block keeps its colour: the destination stays readable */
 }
 
 static u32 mx_state(const struct mod_ui *u, const struct mod_save *s)
 {
-    u32 t = first_track(u), h = FNV_BASIS ^ u->lfo ^ (u32)(u8)u->mx_held << 8 ^ t << 16 ^ (u32)u->mx_sel << 20 ^ (u32)u->mx_sel_l << 28;
+    u32 t = first_track(u), h = FNV_BASIS ^ u->lfo ^ (u32)SYN(u) << 4 ^ (u32)(u8)u->mx_held << 8 ^ t << 16 ^ (u32)u->mx_sel << 20 ^ (u32)u->mx_sel_l << 28;
     if (u->mx_sel)
         h ^= (u32)(u8)*route(u, (struct mod_save *)s, t) * 0x9e3779b1u;
     for (u32 i = 0; i < sizeof s->rmod; i++)
         h = (h ^ (((const s8 *)s->rmod)[i] != 0)) * FNV_PRIME;
     for (u32 l = 0; l < MOD_LFOS; l++)
         for (u32 i = 0; i < MOD_TARGETS; i++)
-            h = (h ^ (s->amt[l][t][i] != 0)) * FNV_PRIME;
+            h = (h ^ (amt_of(u, s, l, i) != 0)) * FNV_PRIME;
     return h | 1;
 }
 
@@ -527,7 +590,6 @@ static void mx_tick(void *ctrl, struct mod_ui *u, const struct mod_save *s)
         return;
     u->mx_ms = now;
     void *mode = PTR(ctrl, CTRL_MODE);
-    u32 t = first_track(u);
     if (!cfw_ptr_ok(mode))
         return;
     for (u32 l = 0; l < MOD_LFOS; l++) {
@@ -536,7 +598,7 @@ static void mx_tick(void *ctrl, struct mod_ui *u, const struct mod_save *s)
             continue;
         u->mx_lv[l] = lv;
         for (u32 i = 0; i < MOD_TARGETS; i++)
-            if (s->amt[l][t][i]) {
+            if (amt_of(u, s, l, i)) {
                 u32 p = mx_pad_of(i, l);
                 VFN(mode, MODE_VT_PAD_REFRESH, void, int, int)(mode, (int)(p / LED_COLS), (int)(p % LED_COLS));
             }
@@ -557,7 +619,7 @@ static int mx_pad(struct mod_ui *u, struct mod_save *s, u32 id, u32 val)
         if (val == IN_PRESS && u->mx_sel && row < PAD_ROWS) {
             s32 a = mx_fader[row];
             for (u32 t = 0; t < MOD_TRACKS; t++)
-                if (u->focus & (1u << t))
+                if (SYN(u) || (u->focus & (1u << t)))
                     *route(u, s, t) = (s8)a;
             cfw_mod_touch();
         }
@@ -580,7 +642,7 @@ static int mx_pad(struct mod_ui *u, struct mod_save *s, u32 id, u32 val)
         return 1;
     /* the LFO held, else the one on the screen (tap a block, then tap destinations: user, 2026-11-20, a destination
      * alone used to do nothing and the Matrix looked frozen) */
-    u32 i = (u32)c - MX_DST, l = u->mx_held >= 0 ? (u32)u->mx_held : u->lfo, t0 = first_track(u);
+    u32 i = (u32)c - MX_DST, l = u->mx_held >= 0 ? (u32)u->mx_held : u->lfo;
     if (c >= MX_RATE) { /* an LFO's rate: patched from the LFO held (else the one shown); never its own */
         u32 d = (u32)c - MX_RATE;
         if (d == l)
@@ -594,7 +656,12 @@ static int mx_pad(struct mod_ui *u, struct mod_save *s, u32 id, u32 val)
         u->mx_sel_l = (u8)l;
         return 1;
     }
-    s32 a = s->amt[l][t0][i] ? 0 : 50;
+    if (SYN(u) && i != MT_PAN) {
+        u->mx_patched = 1;
+        say(u, "Synths: Pan only", "");
+        return 1;
+    }
+    s32 a = amt_of(u, s, l, i) ? 0 : 50;
     u->lfo = (u8)l;
     set_amt(u, s, i, a);
     u->mx_patched = 1;
@@ -607,6 +674,14 @@ static int mx_pad(struct mod_ui *u, struct mod_save *s, u32 id, u32 val)
 #define BLINK_MS 250
 #define SELECT_SIDE 3 /* side pad 3 = LED column 19 */
 static const u8 led_blue[3] = {0x00, 0x28, 0xc0};
+
+/* the rows whose select pads blink now: the tracks edited, on the bank the grid shows (bit = row) */
+static u32 lit_rows(const struct mod_ui *u)
+{
+    if (SYN(u))
+        return u->bank ? 1u << u->srow : 0;
+    return u->bank ? 0 : u->focus;
+}
 
 const u8 *cfw_lfo_led(u32 led)
 {
@@ -621,7 +696,7 @@ const u8 *cfw_lfo_led(u32 led)
     }
     if (led % LED_COLS != SELECT_COL)
         return 0;
-    if (!u || !u->blink || u->bank || row >= MOD_TRACKS || !(u->focus & (1u << row)))
+    if (!u || !u->blink || row >= MOD_TRACKS || !(lit_rows(u) & (1u << row)))
         return 0;
     return led_blue;
 }
@@ -629,7 +704,7 @@ const u8 *cfw_lfo_led(u32 led)
 static void refresh_rows(void *ctrl, u32 rows)
 {
     void *mode = PTR(ctrl, CTRL_MODE);
-    if (!cfw_ptr_ok(mode) || U8(mode, MODE_BANK))
+    if (!cfw_ptr_ok(mode))
         return;
     for (u32 r = 0; r < MOD_TRACKS; r++)
         if (rows & (1u << r))
@@ -657,17 +732,17 @@ void cfw_lfo_blink(void *ctrl)
         }
         return;
     }
-    u32 now = fw_millis, rows = u->lit;
+    u32 now = fw_millis, rows = u->lit, on = lit_rows(u);
     if (now - u->blink_ms >= BLINK_MS) {
         u->blink_ms = now;
         u->blink = !u->blink;
-        rows |= u->focus;
-    } else if (u->focus != u->lit) { /* another track: at once */
-        rows |= u->focus;
+        rows |= on;
+    } else if (on != u->lit) { /* another track: at once */
+        rows |= on;
     } else {
         return;
     }
-    u->lit = u->focus;
+    u->lit = (u8)on;
     refresh_rows(ctrl, rows);
 }
 
@@ -834,7 +909,6 @@ static void draw_matrix(const struct mod_ui *u, const struct mod_save *s)
 {
     const struct mod_lfo *f = &s->l[u->lfo];
     u32 t = first_track(u);
-    const s8 *amt = s->amt[u->lfo][t];
     char b[24];
     /* (no header row: the top bar reads "LFO" and the track, in its colour) */
     for (u32 l = 0; l < MOD_LFOS; l++) { /* the LFO blocks */
@@ -847,11 +921,11 @@ static void draw_matrix(const struct mod_ui *u, const struct mod_save *s)
     }
     for (u32 k = 0; k < NUM_KNOBS; k++) { /* the cells, as the knobs */
         int x0 = MXC_X0 + (int)(k % KNOB_COLS) * MXC_W, y0 = MXC_Y0 + (int)(k / KNOB_COLS) * MXC_H, x1 = x0 + MXC_W - 4, y1 = y0 + MXC_H - 4;
-        s32 i = matrix_cell[k], a = i >= 0 ? amt[i] : 0;
-        int israte = i < 0, touched = u->touch_cell == (s8)k, taken = touched && u->grab;
+        s32 i = matrix_cell[k], a = i >= 0 ? amt_of(u, s, u->lfo, (u32)i) : 0;
+        int israte = i < 0, none = SYN(u) && i >= 0 && i != MT_PAN, touched = u->touch_cell == (s8)k, taken = touched && u->grab;
         if (touched)
             ui_rect(C_WHITE, x0 - 2, y0 - 2, x1 + 2, y1 + 2, 5);
-        ui_rect(taken ? lfo_rgb[u->lfo] : israte ? C_CELL : grp_rgb[i / 2], x0, y0, x1, y1, 4);
+        ui_rect(taken ? lfo_rgb[u->lfo] : israte || none ? C_CELL : grp_rgb[i / 2], x0, y0, x1, y1, 4);
         char *p = b;
         if (israte) {
             p = f->sync ? cfw_put_str(p, div_name[f->div]) : put_hz(p, f);
@@ -860,7 +934,7 @@ static void draw_matrix(const struct mod_ui *u, const struct mod_save *s)
             p = cfw_put_uint(p, (u32)(a < 0 ? -a : a));
         }
         *p = 0;
-        ui_text(x0 + 5, y0 + 5, UI_S, taken ? 0x000000 : C_WHITE, 0, matrix_name[k]);
+        ui_text(x0 + 5, y0 + 5, UI_S, taken ? 0x000000 : none ? UI_DIM : C_WHITE, 0, matrix_name[k]);
         if (b[0])
             ui_text(x0 + 5, y0 + 20, UI_M, taken ? 0x000000 : C_WHITE, 0, b); /* (clear of the corner dots) */
         if (israte ? u->mx_sel > MOD_TARGETS : u->mx_sel == (u8)(i + 1)) { /* the route the pads' column 16 sets: framed,
@@ -883,7 +957,7 @@ static void draw_matrix(const struct mod_ui *u, const struct mod_save *s)
         }
         for (u32 l = 0; l < MOD_LFOS; l++) /* every LFO patched here: a dot in its corner (as on the pads; Rate: the
                                             * corner of each LFO whose rate is moved) */
-            if (israte ? rate_src(s, l) >= 0 : s->amt[l][t][i]) {
+            if (israte ? rate_src(s, l) >= 0 : amt_of(u, s, l, (u32)i) != 0) {
                 ui_dot(lfo_rgb[l], ((l & 1) ? x1 - 6 : x1 - 16) * SUB, ((l & 2) ? y1 - 6 : y1 - 16) * SUB, 56);
             }
     }
@@ -899,7 +973,7 @@ static void draw_matrix(const struct mod_ui *u, const struct mod_save *s)
             }
             for (u32 k = 0; k < NUM_KNOBS; k++) {
                 s32 i = matrix_cell[k];
-                if (i < 0 ? !moves_rate(s, l) : !s->amt[l][t][i])
+                if (i < 0 ? !moves_rate(s, l) : !amt_of(u, s, l, (u32)i))
                     continue;
                 int cx = MXC_X0 + (int)(k % KNOB_COLS) * MXC_W + 2, cy = MXC_Y0 + (int)(k / KNOB_COLS) * MXC_H + 14 + (int)l * 7;
                 int sag = 12 + (int)((l * 7u + (u32)i * 13u) % 15u); /* each cable hangs a little differently */

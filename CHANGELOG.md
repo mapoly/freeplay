@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+**New**
+
+- Play+: an LFO can move the pan of Synth 1, 2 and 3. Press the LFO key on a synth track's home screen, hold MAP and touch the Volume / Pan knob, or use Pan in the Matrix. The amounts are saved with the project.
+
+**Fixed**
+
+- Play+: in the VAP and WTFM synths' own mod matrix, Amp Env Sustain, Filter Env Sustain, Wave Env Sustain and Filter Env Decay now work. In the official firmware, nothing happens when you assign a source to them. A patch that already uses one of them will sound different.
+
 ## FreePlay 1.0.4
 
 **Fixed**

@@ -225,6 +225,12 @@ Prefer the encoder? Turn it to move between squares, click to take one, turn to 
 
 The boxes at the top right show the tracks: a lit box means this LFO is moving that track, and a white frame marks the track you're editing. To edit several tracks at once, hold one select pad and tap the others. Shift + select pad picks all of them.
 
+### Panning a synth (Play+)
+
+An LFO can also move the pan of Synth 1, 2 and 3. Select a synth track and press the LFO key on its home screen: the page opens on that synth. Hold MAP and touch the Volume / Pan knob, then turn it to set the amount. In the Matrix, use the Pan square.
+
+Pan is the only thing an LFO can move on a synth. The amount belongs to the synth, not to its patch, so it stays when you load another patch, and it's saved with your project.
+
 ### Seeing the LFO work
 
 Every page shows its parameters moving in real time. Turning a knob yourself shifts the LFO’s movement with it.
@@ -232,7 +238,7 @@ Every page shows its parameters moving in real time. Turning a knob yourself shi
 ![The filter page following an LFO](screens/lfo_filter.png)
 
 **Good to know:**
-- LFOs work on sample tracks only for now.
+- LFOs work on sample tracks, and on the pan of the Play+'s synths.
 - Filter, Volume, Pan and the other sound parameters move continuously. Sample Start, Sample End, Attack and Decay change at the start of each note.
 - Your LFO settings are saved with your project, and *Save Project As* takes them along to the new copy.
 
@@ -384,7 +390,7 @@ Korg, Novation, Arturia, Moog, Sequential, Oberheim, Roland, Behringer, Elektron
 
 A nicer patch editor, a patch per trig, and randomizing.
 
-On a synth track's home screen, **PATCH** (the bottom key) puts the patch on the 15 knobs, and the encoder turns the pages. The top key randomizes it, Shift + top key starts it from scratch, and Shift + Back undoes. On the VAP and WTFM engines, the bottom key then opens the synth's own mod matrix.
+On a synth track's home screen, **PATCH** (the bottom key) puts the patch on the 15 knobs, and the encoder turns the pages. The top key randomizes it, Shift + top key starts it from scratch, and Shift + Back undoes. On the VAP and WTFM engines, the bottom key then opens the synth's own mod matrix. All its targets work, including the envelopes' sustain and decay, which do nothing in the official firmware.
 
 To give a trig its own patch, hold the trig, press the bottom key and turn the Sample knob: its second row is PATCH. *Synths → (synth) → Randomize* has Subtle, Medium and Wild, with undo.
 
@@ -426,7 +432,7 @@ Pick Life, Cascade, Pipes or Off in *Settings → Screensaver*, and how long it 
 
 ## Known limits
 
-- LFOs, Sustain and Release work on sample tracks only.
+- Sustain and Release work on sample tracks only. LFOs do too, except for the pan of the Play+'s synths.
 - Slicer: a slice's pad only plays once its track has played (press Play once), and undo doesn't bring back a moved cut (the trigs' undo works).
 - Long samples are experimental. On the Play+, a long stereo sample pitched up a lot (above about note 105) can have short gaps: the card can't keep up.
 - There's no loop point feature yet. I've tried it out and it looks possible, so it's a good candidate for a future version.

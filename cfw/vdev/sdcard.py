@@ -42,14 +42,13 @@ def make_image(path, size_mb=256, files=None, dirs=('Projects', 'Firmware')):
 
 
 def ls(path, d='/'):
-    if not HAVE_MTOOLS:
-        fs = pyfat.Fat32(path)
-        try:
-            return '\n'.join(f"{n}{'/' if a & pyfat.ATTR_DIR else ''} {sz}" for n, a, sz in fs.listdir(d))
-        finally:
-            fs.close()
-    env = dict(os.environ, MTOOLS_SKIP_CHECK='1')
-    return subprocess.run(['mdir', '-/', '-i', path, '::' + d], capture_output=True, text=True, env=env).stdout
+    """a folder's entries, one a line: "name size", a folder "name/ 0". Always pyfat's: mdir prints another format, which
+    the callers do not read (with mtools installed vdev_stream.py did not find the project it had saved)"""
+    fs = pyfat.Fat32(path)
+    try:
+        return '\n'.join(f"{n}{'/' if a & pyfat.ATTR_DIR else ''} {sz}" for n, a, sz in fs.listdir(d))
+    finally:
+        fs.close()
 
 
 def read_file(path, p):

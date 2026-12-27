@@ -234,6 +234,30 @@ static int any_amt(const struct cfw_mod *m, u32 t, u32 i)
     return 0;
 }
 
+#ifdef SYNTH_PAN
+s8 *cfw_syn_pan(struct mod_save *s, u32 l, u32 syn)
+{
+    s->syn_tag = SYN_TAG; /* (in use: the file says so; the amounts are clean since the load) */
+    return &s->syn_pan[l][syn];
+}
+
+/* the settings as read: what an older file left in the synth amounts' place is no amount */
+static void syn_clean(struct mod_save *s)
+{
+    int ok = s->syn_tag == SYN_TAG;
+    for (u32 i = 0; i < sizeof s->syn_pan; i++) {
+        s32 a = ((const s8 *)s->syn_pan)[i];
+        ok &= a >= -100 && a <= 100;
+    }
+    if (!ok) {
+        s->syn_tag = 0;
+        cfw_zero(s->syn_pan, sizeof s->syn_pan);
+    }
+}
+#else
+#define syn_clean(s) ((void)0)
+#endif
+
 /* what the LFOs add to target i of track t, in the target's units; several may move the same parameter. Amount and
  * Depth 100 % swing the whole range each way from the base, clipped at the ends (a tester, 2026-12-17: half the range
  * left a send at 0 reaching only half way); Note's 100 % is an octave */
@@ -413,6 +437,58 @@ static void lfo_write(struct cfw_mod *m)
     }
 }
 
+/* a block's step (audio interrupt): the LFOs on by the time gone, the live targets written; once per block however many
+ * voices ask */
+static void lfo_step(struct cfw_mod *m, u32 now)
+{
+    u32 dt = now - m->ms;
+    if (dt < BLOCK_MS)
+        return;
+    m->ms = now;
+    if (dt < 100)
+        lfo_advance(m, dt);
+    lfo_write(m);
+}
+
+#ifdef SYNTH_PAN
+/* LFO -> a synth's Pan. The synths are the mixer's inputs MIX_SYNTH0 .. + 2 (stereo), each with a gain left and right
+ * (16.16) that the mixer ramps to over the block from the last block's, so a new gain a block makes no steps. The LFO
+ * turns one side down (a balance: in the middle both stay as they were) in the gains stock set, for this block only:
+ * cfw_mod_mix_end puts stock's back, so its own volume and mute are never lost. */
+int cfw_mod_mix(void *mixer, s32 *keep)
+{
+    struct cfw_mod *m = peek();
+    if (!m)
+        return 0;
+    u32 any = 0;
+    for (u32 i = 0; i < sizeof m->s.syn_pan; i++)
+        any |= (u8)((const s8 *)m->s.syn_pan)[i];
+    if (!any)
+        return 0;
+    lfo_step(m, fw_millis); /* (no sample voice may be sounding: cfw_mod_block does not run then) */
+    for (u32 y = 0; y < DEV_SYNTH_N; y++) {
+        s32 *l = &AT(mixer, MIX_GAIN_L + 4 * (MIX_SYNTH0 + y), s32), *r = &AT(mixer, MIX_GAIN_R + 4 * (MIX_SYNTH0 + y), s32), p = 0;
+        for (u32 q = 0; q < MOD_LFOS; q++)
+            p += (m->out[q] >> 1) * (s32)m->s.l[q].depth / 100 * (s32)m->s.syn_pan[q][y] / 100; /* +-16384: hard right / left */
+        p = p < -16384 ? -16384 : p > 16384 ? 16384 : p;
+        keep[2 * y] = *l, keep[2 * y + 1] = *r;
+        if (p > 0)
+            *l = (s32)((s64)*l * (16384 - p) >> 14);
+        else
+            *r = (s32)((s64)*r * (16384 + p) >> 14);
+    }
+    return 1;
+}
+
+void cfw_mod_mix_end(void *mixer, const s32 *keep)
+{
+    for (u32 y = 0; y < DEV_SYNTH_N; y++) {
+        AT(mixer, MIX_GAIN_L + 4 * (MIX_SYNTH0 + y), s32) = keep[2 * y];
+        AT(mixer, MIX_GAIN_R + 4 * (MIX_SYNTH0 + y), s32) = keep[2 * y + 1];
+    }
+}
+#endif
+
 /* ---- the envelope ------------------------------------------------------------------------------- */
 /* the gain at t (0..1 of the region), the same in the audio path and on the screen. a, d: the stock Attack
  * and Decay as parts of the region; s: Sustain (0 = Off); r: Release. */
@@ -439,13 +515,8 @@ void cfw_mod_block(void *rd)
     struct cfw_mod *m = peek();
     if (!m)
         return;
-    u32 now = fw_millis, dt = now - m->ms;
-    if (dt >= BLOCK_MS) {
-        m->ms = now;
-        if (dt < 100)
-            lfo_advance(m, dt);
-        lfo_write(m);
-    }
+    u32 now = fw_millis;
+    lfo_step(m, now);
     u32 pos = U32(rd, RD_POS), rev = U8(rd, RD_REVERSE);
     { /* the playheads' voice table: this voice, its position, when it (re)started */
         u32 k = 0, old = 0;
@@ -758,6 +829,7 @@ static int load_ws(struct cfw_mod *m, const char *name)
     int ok = widen(&r.s, n) == (int)sizeof r.s && valid(&r.s) && same_name(r.name, name);
     fw_file_close(f);
     if (ok) {
+        syn_clean(&r.s);
         cfw_edit_lock();
         cfw_copy(&m->s, &r.s, sizeof r.s);
         cfw_edit_unlock();
@@ -790,6 +862,7 @@ static void load(struct cfw_mod *m)
     }
     if (!ok)
         defaults(&r);
+    syn_clean(&r);
     m->unread = (u8)(there && !ok);
     cfw_edit_lock(); /* no half-written settings under the audio interrupt */
     cfw_copy(&m->s, &r, sizeof r);

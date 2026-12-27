@@ -82,7 +82,11 @@ The first run has to boot the firmware, which takes about 10 minutes. After that
 
 `cfw/tests/latency.py <ppf> <boot.snap>` counts the CPU instructions from an input (knob, pad, Menu, encoder) to the screen frame and the pad-LED transfer that show it, plus the bytes sent to the display chip. It compares builds; it isn't a stopwatch for the hardware.
 
-`cfw/tests/run_all.py <work dir>` runs every suite on each board's image, a few at a time (`--boards`, `--only`, `--skip` narrow it down). The main ones:
+`cfw/tests/run_all.py <work dir>` runs every suite on each board's image, a few at a time (`--boards`, `--only`, `--skip` narrow it down).
+
+While developing, `--changed mod.c,lfoui.c` runs only the suites for those source files (all of them for a file that reaches everything, like `hooks.c`). Run every suite before you flash. Suites that start the same way share one start-up (`--no-share` turns that off), and a suite that does nothing for 5 minutes is stopped and reported as `stuck`. Use a new work dir for each build.
+
+The main ones:
 
 | Test | Covers |
 |---|---|
@@ -93,6 +97,7 @@ The first run has to boot the firmware, which takes about 10 minutes. After that
 | `vdev_fill`, `vdev_rnd`, `vdev_scale`, `vdev_iso` | Fill and Randomize types, scale per track, isometric keyboard |
 | `vdev_midifx`, `vdev_midiviews` | Arp and Echo, MIDI knob pages |
 | `vdev_synthed`, `vdev_patchedit`, `vdev_patchsw`, `vdev_synthrand` | Play+ synths |
+| `vdev_synthmx` | Play+ synths' own mod matrix on the envelopes' sustain and decay |
 | `vdev_browser`, `vdev_smpview`, `vdev_colors`, `vdev_tcol`, `vdev_patcol` | File browser, Sample Pool, colours |
 | `vdev_stream`, `vdev_streamplay` | Long samples from the card |
 | `vdev_usbaudio` | USB audio |

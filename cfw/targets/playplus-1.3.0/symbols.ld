@@ -146,6 +146,8 @@ fw_patch_page          = 0x601073d9; /* (scr, dsection, dpage): page change, (0,
 fw_synth_title         = 0x600dc7a9; /* (std::string *out, synth manager, slot): "Synth {} ({})", stock's Device text */
 fw_sized_delete        = 0x601509ed; /* operator delete(p, size) */
 fw_init_patch          = 0x600e5c21; /* Menu > Synths > Synth n > Init patch (std::function capture = &menu ctx) */
+fw_vap_voice           = 0x60131619; /* veneer -> ITCM 0x6c00 (voice, ctx, out): a VAP voice's block */
+fw_wtfm_voice          = 0x60149829; /* veneer -> ITCM 0x5220: a WTFM voice's block */
 fw_midi_jack           = 0x600ab67d; /* MIDI out, Jack (vt 0x60076bf8 slot 0): (out, {type 4 on / 5 off, ch @4, note @6, vel @7}) */
 fw_midi_usb            = 0x600ad8f1; /* MIDI out, USB (vt 0x60076f18 slot 0): the same */
 
@@ -181,6 +183,7 @@ fw_chance_names        = 0x6007aa24; /* const char *[43]: "Always" .. "Skip 4 | 
 fw_kb_note             = 0x600d2395; /* Notes mode keyboard (nm + 0x14): (kb, note, vel, on); off: (kb, note, 0, 0) (iso.c) */
 fw_patch_list          = 0x600db8e5; /* (vector out, synth manager, slot): the Patch list {u32 length, const char *name} (FUN_600e19e0) */
 fw_patch_key           = 0x600c8929; /* (app, synth slot, std::function *): key 3 on a synth trig's PATCH row opens the patch picker (FUN_600e1a8c); its only caller the bl at 0x600e0bd0 */
+fw_mix_update          = 0x6010f335; /* (mixer): the mixer's block, slot 0 of its vtable 0x60088bc4; its gains per input: target.h MIX_GAIN_L / _R */
 fw_synth_in            = 0x600ddf45; /* the synths' input (object 0x20042390): its message handler, {type 4 on / 5 off, ch @4, note @6, vel @7} -> each synth's listener */
 fw_patch_cb_vt         = 0x6007b63c; /* shared_ptr<Patch> control block vtable (FUN_600dbe04) */
 fw_heap_brk            = 0x2003b198; /* char *: newlib _sbrk's break (FUN_601713e0), the heap's top so far */

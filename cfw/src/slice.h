@@ -377,7 +377,10 @@ struct mod_save { /* the file, one per project */
     u32 mfx[16]; /* MIDI FX per MIDI channel (midifx.c, 2026-11-25): bit-fields; bit 31 clear = the defaults */
     u8 pcol[128]; /* pattern colours (pages.c, 2026-12-01): palette index + 1 (ui.c TRACK_PAL), 0 none */
     u8 tsc[16], trt[16]; /* scale per track (scale.c, 2026-12-01): scale type + 1 / root + 1, 0 = the project's */
-    u32 cx[128];   /* (unused since 2026-12-05: a trig's pairs 2 / 3 live in its step, layout.h STEP_CX2; kept for */
+    u32 cx[124];   /* (unused since 2026-12-05: a trig's pairs 2 / 3 live in its step, layout.h STEP_CX2; kept for */
+    u32 syn_tag;   /* SYN_TAG: syn_pan holds amounts (else what an older file left here: no amounts). In cx's old room, so
+                    * the file's size and magic stay: FreePlay 1.0.4 reads it too and leaves these alone */
+    s8 syn_pan[MOD_LFOS][DEV_SYNTH_N]; /* the Play+: LFO -> Synth 1..3's Pan, -100 .. 100 (mod.c cfw_mod_mix) */
     u32 cx_n;      /*  the save layout) */
     u8 kbd, kpad[3]; /* (unused since 2026-12-05: the isometric keyboard is always In Key; kept for the save layout) */
     u32 smfx[DEV_SYNTH_N]; /* MIDI FX per synth (the Play+'s Synth 1..3, midifx.c, 2026-12-05): as mfx[] */
@@ -391,6 +394,14 @@ _Static_assert(__builtin_offsetof(struct mod_save, sus) == 4 && __builtin_offset
                    __builtin_offsetof(struct mod_save, l) == 20 && __builtin_offsetof(struct mod_save, amt) == 52 &&
                    __builtin_offsetof(struct mod_save, cut) == 1344 && sizeof(struct mod_save) == 2376,
                "tests/vdev_mod.py: O_SUS 4, O_REL 12, O_LFO 20, O_AMT 52, O_CUT 1344, SAVE_SIZE 2376");
+#define SYN_TAG 0x4e415053u /* "SPAN" */
+#ifdef SYNTH_PAN
+s8 *cfw_syn_pan(struct mod_save *s, u32 l, u32 syn); /* mod.c: LFO l's amount on that synth's Pan */
+int cfw_mod_mix(void *mixer, s32 *keep);        /* mod.c, audio interrupt: the synths' gains panned for this block; 1 = done, */
+void cfw_mod_mix_end(void *mixer, const s32 *keep); /* the mixer has run: stock's own gains back */
+s32 cfw_pages_synth(void);                      /* pages.c: the home track's synth 0..2, -1 none */
+s32 cfw_track_synth(void *app, u32 t);          /* home.c: track t's synth 0..2 (its trigs' Device), -1 none */
+#endif
 #define CHANCES 43 /* stock's Chance options */
 /* chance.c */
 /* chance.c: a trig's pairs 2 / 3 and lock-only: c[1] / c[2] conditions 2 / 3, c[3] lock-only, c[4] / c[5] actions 2 / 3
@@ -453,7 +464,9 @@ struct mod_ui {
     s8 touch_cell;                      /* Matrix: the knob touched last (0 at first) */
     u8 focus, pads;                     /* the tracks being edited; select pads held (bit = track) */
     u8 blink, lit;                      /* select pads: blue now; the tracks that were last drawn */
-    u8 bank;                            /* the grid shows tracks 9..16: its select pads are not ours */
+    u8 bank;                            /* the grid shows tracks 9..16: its select pads pick a synth track (Play+) */
+    u8 syn;                             /* 0: the tracks in focus are edited; 1 .. 3: Synth n's Pan */
+    u8 srow;                            /* that synth's track, 0 .. 7 = tracks 9..16 */
     u32 blink_ms;
     u16 seen, pend, touched;            /* during this hold: parameters acted on, to free on release; knobs whose touch is ours */
     void *scr; /* the menu screen showing the panel */

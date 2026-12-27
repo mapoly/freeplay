@@ -387,6 +387,32 @@ s32 cfw_home_synth(const void *st)
     s32 d = dev_of(st);
     return d >= DEV_SYNTH0 && d < DEV_SYNTH0 + DEV_SYNTH_N ? d - DEV_SYNTH0 : -1;
 }
+#ifdef SYNTH_PAN
+/* track t's synth: its trigs' Device when they all share it (a track without trigs: what its first step holds) */
+s32 cfw_track_synth(void *app, u32 t)
+{
+    u32 len;
+    void *trk = cfw_app_track(app, (int)t, &len);
+    s32 d = -1;
+    for (u32 i = 0; i < len && i < NUM_STEPS; i++) {
+        void *st = VFN(trk, TRACK_VT_STEP, void *, int)(trk, (int)i);
+        s16 v = -1;
+        if (!cfw_step_on(st))
+            continue;
+        if (!cfw_param(st, SP_DEVICE, &v))
+            cfw_param(trk, SP_DEVICE, &v);
+        if (d >= 0 && d != v)
+            return -1;
+        d = v;
+    }
+    if (d < 0) {
+        s16 v = -1;
+        cfw_param(cfw_app_step(app, (int)t, 0), SP_DEVICE, &v);
+        d = v;
+    }
+    return d >= DEV_SYNTH0 && d < DEV_SYNTH0 + DEV_SYNTH_N ? d - DEV_SYNTH0 : -1;
+}
+#endif
 /* the home track's MIDI channel (0..15: its trigs' Device is Jack / USB Channel n, all the same), -1 none */
 s32 cfw_home_midi(const void *st)
 {

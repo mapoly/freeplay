@@ -329,6 +329,79 @@ void cfw_audio_pre(void *o)
     }
 }
 
+#ifdef SYNTH_PAN
+/* the mixer's block (its vtable's slot 0): the LFOs on the synths' Pan (mod.c) */
+extern void fw_mix_update(void *mixer);
+void cfw_mix_update(void *mixer)
+{
+    s32 keep[2 * DEV_SYNTH_N];
+    int on = cfw_live() && cfw_mod_mix(mixer, keep);
+    fw_mix_update(mixer);
+    if (on)
+        cfw_mod_mix_end(mixer, keep);
+}
+#endif
+
+#ifdef SYNTH_MX
+/* The VAP's and WTFM's own mod matrix: Amp / Filter / Wave Env Sustain and Filter Env Decay do nothing in stock. A voice's
+ * block sets every destination to its knob, runs the envelopes (which read sustain and decay there), then the LFOs and
+ * only then adds the matrix: too late for those four, and the next block starts from the knobs again. Here the four get
+ * their knob + the sources at the end of the block before (2.9 ms) before the voice runs; stock glides a destination to
+ * its new value over the block, so nothing steps. The knob is put back after. (What stock then adds goes nowhere, as ever.)
+ * Matrix: +0 float16 *source buffers[], +0xc its slots, +0x18 its destinations {float knob, float now, float16 *buffer}.
+ * A slot's +0 is its number, which nothing reads: the source's last value is kept there, per voice. */
+struct mx_slot {
+    float last;
+    u32 src, dst;
+    float amt;
+    s32 by, mode; /* by: a second source, MX_NO_BY none (the patch's six slots) */
+};
+struct mx_dst {
+    float v, now;
+    void *buf;
+};
+#define MX_NO_BY (-0x7fffffff - 1)
+#define MX_ENVS 4
+static u32 syn_voice(void *voice, void *ctx, void *out, void *mx, const u8 *envs, u32 (*run)(void *, void *, void *))
+{
+    struct mx_slot *q = PTR(mx, 0x0c), *end = PTR(mx, 0x10);
+    struct mx_dst *dst = PTR(mx, 0x18);
+    float knob[MX_ENVS], set[MX_ENVS];
+    u32 on = 0;
+    for (u32 k = 0; k < MX_ENVS; k++) {
+        float m = 0;
+        for (struct mx_slot *s = q; s < end; s++)
+            if (s->dst == envs[k] && s->amt != 0 && s->by == MX_NO_BY)
+                m += s->amt * s->last, on |= 1u << k;
+        if (!(on >> k & 1))
+            continue;
+        float lo = k == MX_ENVS - 1 ? 0.001f : 0, hi = k == MX_ENVS - 1 ? 10.0f : 1.0f; /* the decay: 1 ms .. 10 s */
+        m += knob[k] = dst[envs[k]].v;
+        dst[envs[k]].v = set[k] = m < lo ? lo : m > hi ? hi : m;
+    }
+    u32 r = run(voice, ctx, out);
+    for (u32 k = 0; on && k < MX_ENVS; k++)
+        if (on >> k & 1 && dst[envs[k]].v == set[k])
+            dst[envs[k]].v = knob[k];
+    for (; q < end; q++) /* (the source buffers are every voice's: this one's until the next runs) */
+        for (u32 k = 0; k < MX_ENVS; k++)
+            if (q->dst == envs[k])
+                q->last = AT(PTR(PTR(mx, 0), 4 * q->src), 2 * (AUDIO_BLOCK - 1), __fp16);
+    return r;
+}
+extern u32 fw_vap_voice(void *voice, void *ctx, void *out), fw_wtfm_voice(void *voice, void *ctx, void *out);
+u32 cfw_vap_voice(void *voice, void *ctx, void *out)
+{
+    static const u8 envs[MX_ENVS] = {4, 5, 6, 10}; /* amp, filter, wave sustain; the filter's decay last */
+    return syn_voice(voice, ctx, out, (char *)voice + VAP_MATRIX, envs, fw_vap_voice);
+}
+u32 cfw_wtfm_voice(void *voice, void *ctx, void *out)
+{
+    static const u8 envs[MX_ENVS] = {9, 10, 11, 13};
+    return syn_voice(voice, ctx, out, (char *)voice + WTFM_MATRIX, envs, fw_wtfm_voice);
+}
+#endif
+
 /* USB Audio (usbaudio.c): stock's copy of the computer's block over the Play's sound after the render -> mixed at
  * THROUGH instead (stock's replace while the ext block isn't there); the mixer's FX node call (0x6010f7b4,
  * `str r3, [sp]` dropped: n is always 128) -> its send block with the computer's share */

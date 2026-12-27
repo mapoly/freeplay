@@ -326,6 +326,17 @@ static void bar_view(u32 set, struct bar_view *b)
             tr = mask ? (u32)__builtin_ctz(mask) : 0;
         struct cfw_view *lv = &cfw_ram.view;
         const struct mod_ui *mu = lv->wmode == WMODE_LFO && cfw_view_alive(lv) ? cfw_mod_ui() : 0;
+#ifdef SYNTH_PAN
+        if (mu && mu->syn) { /* ... or the synth whose Pan it edits */
+            u32 col = ui_track_color(8u + mu->srow);
+            ui_put_s(b->title, "LFO");
+            ui_put_u(ui_put_s(b->sub, "Synth "), mu->syn);
+            b->bg = col;
+            b->line = col;
+            b->title_c = 0;
+            b->sub_c = 0;
+        } else
+#endif
         if (mu && mu->focus) { /* the LFO / Matrix screen: "LFO" and the track it edits, in that track's colour */
             u32 ft = cfw_first_track(mu->focus), col = ui_track_color(ft), cnt = (u32)__builtin_popcount(mu->focus);
             ui_put_s(b->title, "LFO");

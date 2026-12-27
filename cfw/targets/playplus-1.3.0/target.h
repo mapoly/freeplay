@@ -14,6 +14,13 @@
 #define PATCH_EDIT       /* Edit patch in the new look (patchedit.c) */
 #define SYNTH_ED         /* the patch editor on the 15 knobs (synthed.c; SAMPLE on a synth track's home) */
 #define PATCH_STEP       /* synth presets per step (patchsw.c) */
+#define SYNTH_PAN        /* the LFOs on the synths' Pan: the mixer's block hooked (hooks.c cfw_mix_update, mod.c, lfoui.c) */
+#define MIX_GAIN_L 0x1c  /* the mixer (vtable 0x60088bc4): each input's gain left, 16.16, 11 inputs; the ramps' last at + 0xb0 */
+#define MIX_GAIN_R 0x48  /* ... and right */
+#define MIX_SYNTH0 8     /* its inputs: tracks 1-8, then Synth 1-3 */
+#define SYNTH_MX         /* the VAP's and WTFM's mod matrix reaches the envelopes' sustain and decay (hooks.c syn_voice) */
+#define VAP_MATRIX 0x28c /* a VAP / WTFM voice: its mod matrix */
+#define WTFM_MATRIX 0x298
 #define SYNTH_MFX        /* MIDI FX on synth tracks: the synths' input hooked (hooks.c cfw_synth_in, midifx.c) */
 /* the timing measurement build (measure.c): the board, and the clock / FlexRAM / memory controller registers it records
  * (PLL_ARM, PLL_SYS, PFD_528, CACRR, CBCDR, CBCMR, CSCMR1, CSCDR1, GPR14 / 16 / 17, FlexSPI MCR0, SEMC MCR / SDRAMCR0..3) */

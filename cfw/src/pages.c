@@ -1279,6 +1279,13 @@ u32 cfw_pages_track(void)
     const struct pg *g = pg_valid();
     return g && g->home ? cfw_home_track(g->home) : NUM_TRACKS;
 }
+#ifdef SYNTH_PAN
+s32 cfw_pages_synth(void)
+{
+    const struct pg *g = pg_valid();
+    return g && g->home ? cfw_home_synth(g->home) : -1;
+}
+#endif
 u32 cfw_pages_track_now(void) /* (stock's scale helpers ask before the home's next scan) */
 {
     const struct pg *g = pg_valid();
