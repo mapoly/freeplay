@@ -6,6 +6,22 @@ FreePlay only adds to the stock Polyend experience: everything you’re familiar
 
 ![Redrawn Home Screen, track 1 selected, track 1 contains a sliced drum break. sequence playing at 120 bpm](screens/home.png)
 
+## What's different in this version
+
+This branch is an unofficial version of [FreePlay](https://github.com/sloppyjoo/freeplay) 1.0.4 with two changes, both for the Play+ only:
+
+- **New: LFOs on the synths' pan.** An LFO can move the pan of Synth 1, 2 and 3. See [Panning a synth](#panning-a-synth-play).
+- **Fixed: four targets in the synths' own mod matrix.** Amp Env Sustain, Filter Env Sustain, Wave Env Sustain and Filter Env Decay now work on the VAP and WTFM engines. In the official firmware, nothing happens when you assign a source to them. A patch that already uses one of them will sound different.
+
+The details are in the [changelog](CHANGELOG.md).
+
+**Before you use it:**
+
+- **It hasn't been tested on a real Play+ yet**, only on the virtual one. Where this guide says something was tested on a real device, that's about the original FreePlay 1.0.4.
+- **The installer doesn't include these changes yet.** The installer page and the Python patcher still give you the original FreePlay 1.0.4. For now, you have to [build it yourself](docs/DEVELOPING.md#building).
+- **The version number is still the same.** The device shows `1.3.0-FreePlay1.0.4` for both.
+- Please don't report problems with these two changes to Polyend or to the original FreePlay project.
+
 ## Read this first
 
 **This is not made or supported by Polyend.** Please don't take FreePlay problems to Polyend support. Report them [here](../../issues) instead.
